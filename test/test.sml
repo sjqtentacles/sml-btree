@@ -205,6 +205,116 @@ struct
                  (true, B.size (B.delete ic big 999) = 200)
       val () = checkInt "delete then find absent"
                  (0, (case B.find ic (B.delete ic sparse 30) 30 of SOME _ => 1 | NONE => 0))
+
+      val () = section "properties (sml-check)"
+
+      (* small int keys/values so nothing overflows the default 32-bit int
+         on MLton, and keys stay small enough for `dedupKeys`/isSorted checks
+         to run fast. *)
+      val smallInt = Check.choose (~500, 500)
+      val genPair = Check.tuple2 (smallInt, smallInt)
+      val genList = Check.listOf genPair
+
+      fun showPair (k, v) = "(" ^ Int.toString k ^ "," ^ Int.toString v ^ ")"
+      fun showPairList xs = "[" ^ String.concatWith "," (List.map showPair xs) ^ "]"
+      fun showIntList xs = "[" ^ String.concatWith "," (List.map Int.toString xs) ^ "]"
+
+      (* de-duplicate a key list, keeping the first occurrence of each key --
+         used to build a set of guaranteed-distinct keys for size checks. *)
+      fun dedupKeys ks =
+        List.foldr
+          (fn (k, acc) => if List.exists (fn k' => k' = k) acc then acc else k :: acc)
+          [] ks
+
+      (* insert-then-find returns the inserted value. *)
+      val () =
+        Harness.check "prop: insert-then-find returns the inserted value"
+          (case Check.quickCheck
+                  (Check.forAll
+                     (Check.tuple3 (genList, smallInt, smallInt))
+                     (fn (xs, k, v) => showPairList xs ^ " k=" ^ Int.toString k
+                                        ^ " v=" ^ Int.toString v)
+                     (fn (xs, k, v) =>
+                        let val t = B.fromList ic xs
+                            val t' = B.insert ic t k v
+                        in B.find ic t' k = SOME v end)) of
+               Check.Passed _ => true
+             | Check.Failed _ => false)
+
+      (* delete-then-find returns NONE, whether or not the key was present. *)
+      val () =
+        Harness.check "prop: delete-then-find returns NONE"
+          (case Check.quickCheck
+                  (Check.forAll
+                     (Check.tuple2 (genList, smallInt))
+                     (fn (xs, k) => showPairList xs ^ " k=" ^ Int.toString k)
+                     (fn (xs, k) =>
+                        let val t = B.fromList ic xs
+                            val t' = B.delete ic t k
+                        in B.find ic t' k = NONE end)) of
+               Check.Passed _ => true
+             | Check.Failed _ => false)
+
+      (* keys built from any insert list come back in strictly ascending
+         order (the B-tree in-order-traversal invariant). *)
+      val () =
+        Harness.check "prop: toList/keys are strictly ascending"
+          (case Check.quickCheck
+                  (Check.forAll genList showPairList
+                     (fn xs => isSorted ic (B.keys (B.fromList ic xs)))) of
+               Check.Passed _ => true
+             | Check.Failed _ => false)
+
+      (* inserting a set of distinct keys yields a tree of exactly that size. *)
+      val () =
+        Harness.check "prop: size after inserting N distinct keys = N"
+          (case Check.quickCheck
+                  (Check.forAll (Check.listOf smallInt) showIntList
+                     (fn ks =>
+                        let val distinct = dedupKeys ks
+                            val t = B.fromList ic (List.map (fn k => (k, k)) distinct)
+                        in B.size t = List.length distinct end)) of
+               Check.Passed _ => true
+             | Check.Failed _ => false)
+
+      (* re-inserting the same key with a different value overwrites in
+         place: the size doesn't grow and the new value wins. *)
+      val () =
+        Harness.check "prop: insert on an existing key overwrites, not duplicates"
+          (case Check.quickCheck
+                  (Check.forAll
+                     (Check.tuple2 (genList, Check.tuple3 (smallInt, smallInt, smallInt)))
+                     (fn (xs, (k, v1, v2)) =>
+                        showPairList xs ^ " k=" ^ Int.toString k
+                        ^ " v1=" ^ Int.toString v1 ^ " v2=" ^ Int.toString v2)
+                     (fn (xs, (k, v1, v2)) =>
+                        let val t = B.fromList ic xs
+                            val t1 = B.insert ic t k v1
+                            val t2 = B.insert ic t1 k v2
+                        in B.find ic t2 k = SOME v2
+                           andalso B.size t2 = B.size t1
+                        end)) of
+               Check.Passed _ => true
+             | Check.Failed _ => false)
+
+      (* delete then reinsert round-trips to the new value and leaves the
+         tree's B-tree invariants intact. *)
+      val () =
+        Harness.check "prop: delete-then-reinsert round-trips and keeps invariants"
+          (case Check.quickCheck
+                  (Check.forAll
+                     (Check.tuple3 (genList, smallInt, smallInt))
+                     (fn (xs, k, v) => showPairList xs ^ " k=" ^ Int.toString k
+                                        ^ " v=" ^ Int.toString v)
+                     (fn (xs, k, v) =>
+                        let val t = B.fromList ic xs
+                            val t1 = B.delete ic t k
+                            val t2 = B.insert ic t1 k v
+                        in B.find ic t2 k = SOME v
+                           andalso B.checkInvariants ic t2
+                        end)) of
+               Check.Passed _ => true
+             | Check.Failed _ => false)
     in
       Harness.run ()
     end
