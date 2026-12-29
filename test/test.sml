@@ -52,6 +52,43 @@ struct
       val () = checkInt "overwrite keeps size" (3, B.size t2b)
       val () = checkInt "persistent original" (50, valOf (B.find ic t2 5))
 
+      val () = section "checkInvariants rejects trees that are not search trees"
+      fun failsWith msg f =
+        (ignore (f ()); false) handle Fail m => m = "btree invariant: " ^ msg
+      val outside = "key outside separator bounds"
+      val inRoot2 = B.fromList ic
+                      [(1,10),(2,20),(3,30),(4,40),(5,50),(6,60)]
+      (* an order that disagrees with ic on 7 puts it left of separator 4 *)
+      fun ic7 (a, b) =
+        let fun f k = if k = 7 then 7 else 2 * k in ic (f a, f b) end
+      val bad7 = B.insert ic7 inRoot2 7 70
+      val () = checkBool "valid tree accepted" (true, B.checkInvariants ic inRoot2)
+      val () = checkIntList "7 is misplaced" ([1,2,3,7,4,5,6], B.keys bad7)
+      val () = check "key above its upper separator"
+                 (failsWith outside (fn () => B.checkInvariants ic bad7))
+      (* Put one far-off key into every gap of a three-level tree: wherever it
+         lands, some leaf order or some separator (possibly several levels up)
+         is violated. *)
+      val tens = B.fromList ic (List.tabulate (60, fn i => (10 * (i + 1), i)))
+      fun misplace k gap =
+        let fun f x = if x = k then 10 * gap + 5 else x
+        in B.insert (fn (a, b) => ic (f a, f b)) tens k 0 end
+      fun rejected t = (ignore (B.checkInvariants ic t); false) handle Fail _ => true
+      val () = checkInt "three levels" (3, B.height tens)
+      val () = check "too large a key rejected in every gap but the last"
+                 (List.all (fn g => rejected (misplace 9999 g))
+                    (List.tabulate (60, fn g => g)))
+      val () = check "too small a key rejected in every gap but the first"
+                 (List.all (fn g => rejected (misplace ~9999 g))
+                    (List.tabulate (60, fn g => g + 1)))
+      val () = check "in its proper gap the key is accepted"
+                 (B.checkInvariants ic (misplace 9999 60)
+                  andalso B.checkInvariants ic (misplace ~9999 0))
+      val () = check "unsorted leaf rejected"
+                 (failsWith "leaf keys unsorted" (fn () =>
+                    B.checkInvariants ic
+                      (B.fromList (fn (a, b) => ic (b, a)) [(1,1),(2,2)])))
+
       val () = section "Node split (insert > 2t-1 keys)"
       (* t=3 -> a leaf holds at most 5 keys; the 6th insert splits the root *)
       val five = B.fromList ic (List.map (fn k => (k, k)) [1,2,3,4,5])

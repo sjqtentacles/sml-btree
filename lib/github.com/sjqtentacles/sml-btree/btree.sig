@@ -69,7 +69,8 @@ sig
   val rangeFold  : ('k * 'k -> order) -> ('k * 'v * 'a -> 'a) -> 'a
                    -> ('k, 'v) tree -> 'k -> 'k -> 'a
 
-  (* assert the structural B-tree invariants; raises Fail with a reason if
+  (* assert the structural B-tree invariants, including that every key lies
+     between the separators around it; raises Fail with a reason if
      violated. Returns true otherwise (intended for tests). *)
   val checkInvariants : ('k * 'k -> order) -> ('k, 'v) tree -> bool
 end
