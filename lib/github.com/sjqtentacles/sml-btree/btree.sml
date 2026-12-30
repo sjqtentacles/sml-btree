@@ -498,23 +498,36 @@ struct
             | go ((k1,_) :: (rest as (k2,_) :: _)) =
                 cmp (k1, k2) = LESS andalso go rest
         in go ks end
+      (* every key lies strictly between the separators around the subtree
+         (NONE = no bound on that side) *)
+      fun inBounds (lo, hi) ks =
+        List.all (fn (k, _) =>
+          (case lo of NONE => true | SOME l => cmp (l, k) = LESS)
+          andalso (case hi of NONE => true | SOME h => cmp (k, h) = LESS)) ks
       (* returns the uniform leaf depth of the subtree *)
-      fun chk (Leaf ks, isRoot) =
+      fun chk (Leaf ks, isRoot, bounds) =
             (if not (sortedStrict ks) then fail "leaf keys unsorted" else ();
+             if not (inBounds bounds ks) then fail "key outside separator bounds" else ();
              if not isRoot andalso List.length ks < minKeys then fail "leaf underflow" else ();
              if List.length ks > maxKeys then fail "leaf overflow" else ();
              0)
-        | chk (Node (ks, cs), isRoot) =
+        | chk (Node (ks, cs), isRoot, bounds as (lo, hi)) =
             let
               val nk = List.length ks
+              fun chkChildren (l, c :: cs', (k, _) :: ks') =
+                    let val d = chk (c, false, (l, SOME k))
+                    in d :: chkChildren (SOME k, cs', ks') end
+                | chkChildren (l, cs', _) =
+                    List.map (fn c => chk (c, false, (l, hi))) cs'
             in
               if not (sortedStrict ks) then fail "node keys unsorted" else ();
+              if not (inBounds bounds ks) then fail "key outside separator bounds" else ();
               if List.length cs <> nk + 1 then fail "child count <> keys+1" else ();
               if nk > maxKeys then fail "node overflow" else ();
               if not isRoot andalso nk < minKeys then fail "node underflow" else ();
               if isRoot andalso nk < 1 then fail "root must have >= 1 key" else ();
               let
-                val depths = List.map (fn c => chk (c, false)) cs
+                val depths = chkChildren (lo, cs, ks)
               in
                 case depths of
                     [] => fail "internal node with no children"
@@ -524,9 +537,7 @@ struct
               end
             end
     in
-      (case t of
-           Leaf _ => ignore (chk (t, true))
-         | Node _ => ignore (chk (t, true)));
+      ignore (chk (t, true, (NONE, NONE)));
       true
     end
 end

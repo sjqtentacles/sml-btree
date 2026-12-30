@@ -160,16 +160,16 @@ examples/
   demo.sml       B-tree walkthrough
 test/
   harness.sml    shared assertion harness
-  test.sml       split + scrambled 1..200 vectors, delete stress (88 checks)
+  test.sml       split + scrambled 1..200 vectors, delete stress (102 checks)
   entry.sml / main.sml
 tools/polybuild  Poly/ML build wrapper
 ```
 
 ## Tests
 
-88 deterministic checks. B-tree invariants are verified directly via
-`checkInvariants` (key bounds `[t-1, 2t-1]`, `n+1` children per `n` keys, and
-uniform leaf depth) and indirectly: a tree built from a scrambled permutation
+102 deterministic checks. B-tree invariants are verified directly via
+`checkInvariants` (key bounds `[t-1, 2t-1]`, `n+1` children per `n` keys, every
+key between its neighbouring separators, and uniform leaf depth) and indirectly: a tree built from a scrambled permutation
 of `1..200` (`i |-> i*73 mod 200`) must enumerate in ascending order, make
 every key retrievable with the right value, track `size`, and keep `height`
 logarithmic. Deletion is stress-tested by removing all 200 keys in a scrambled
